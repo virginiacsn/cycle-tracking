@@ -13,6 +13,8 @@ from src.config import FIGURES_DIR, PROCESSED_DATA_DIR
 
 app = typer.Typer()
 
+plt.rcParams["font.family"] = "Arial"
+
 MIN_DAILY_WEAR_TIME = 10  # Hours
 MIN_DAYS_PER_SUBJECT = 30
 MISSINGNESS_WARN_THRESHOLD = 0.75

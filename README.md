@@ -1,66 +1,148 @@
-# cycle-tracking
+## cycle-tracking
 
-<a target="_blank" href="https://cookiecutter-data-science.drivendata.org/">
-    <img src="https://img.shields.io/badge/CCDS-Project%20template-328F97?logo=cookiecutter" />
-</a>
+A machine learning pipeline that classifies menstrual cycle phase (Menstrual, Follicular, Fertility or Luteal) from daily wearable, hormone and self-report data. It compares all seven combinations of the three data sources to measure what each one adds. The data covers 42 participants and 3,694 participant-days from the public mcPHASES dataset [1].
 
-## Quickstart
+See the full [project report](https://virginiacsn.github.io/projects/cycle-tracking/).
+
+> The dataset is not included in this repository. Access requires a PhysioNet account and a signed data use agreement (see [Data](#data)).
+
+### Methods
+
+Each script reads the output of the one before it, starting from the raw dataset files.
+
+```text
+data/raw/*.csv
+   │
+   ├─ 1. Build dataset   src/dataset.py
+   ├─ 2. Quality control src/qc.py
+   ├─ 3. Build features  src/features.py
+   ├─ 4. Train models    src/modeling/train.py
+   └─ 5. Plot results    src/plots.py
+   │
+models/ and reports/figures/
+```
+
+1. **Build dataset:** cleans each source, sets implausible readings to missing and merges everything into one row per participant-day. Only the 2022 study interval is used.
+2. **Quality control:** removes days with less than 10 hours of wear and participants with fewer than 30 valid days. It also logs missing data, outliers and highly correlated features.
+3. **Build features:** writes one table per data source.
+4. **Train models:** tunes and trains logistic regression and XGBoost on every combination of sources, then tests them on participants the models have not seen.
+5. **Plot results:** draws model performance, confusion matrices and SHAP (SHapley Additive exPlanations) values, which show how much each feature contributes to a prediction.
+
+### Getting started
+
+**Requirements:** Python 3.14.3, [pipenv](https://pipenv.pypa.io/) and the mcPHASES files in `data/raw/` (see [Data](#data)).
+
+Install the dependencies and the `src` package:
 
 ```bash
-# Install dependencies
 pipenv install
-
-# Activate environment
-pipenv shell
-
-# Run data pipeline (raw → processed)
-make data
-
+pipenv run pip install -e .
 ```
 
-## Project Organization
-
-```
-├── Makefile               <- Pipeline commands: make data, make train
-├── Pipfile                <- Dependencies (use pipenv, not pip/uv/conda)
-├── pyproject.toml         <- Package metadata and tool config (ruff)
-├── data/
-│   ├── raw/               <- Immutable source data
-│   ├── interim/           <- Intermediate transformations
-│   ├── processed/         <- Final datasets for modeling
-│   └── external/          <- Third-party sources
-├── notebooks/             <- Exploratory notebooks (not production code)
-├── reports/figures/       <- Generated figures (qc, diagnostics/, results/)
-├── models/                <- pkl/ (serialized models) + results/ (metrics, runs.jsonl)
-└── src/
-    ├── config.py          <- Paths, env vars, logger
-    ├── dataset.py         <- Raw → interday.csv (load, merge, clean)
-    ├── qc.py              <- interday.csv → interday_qc.csv (wear time + day filters)
-    ├── features.py        <- interday_qc.csv → interday_fitbit.csv + interday_selfreports.csv + interday_hormones.csv
-    ├── plots.py           <- Eval metrics (all datasets) + confusion matrix/SHAP for one dataset (--dataset)
-    └── modeling/
-        ├── classifiers.py <- Classifier pipelines + Optuna hyperparameter search
-        ├── train.py       <- Grouped train/val/test training (logreg, XGBoost)
-        ├── predict.py     <- Inference
-        ├── diagnostics.py <- Model diagnostics
-        └── reporting.py   <- Logging/reporting helpers
-```
-
-## Development
+Run the pipeline in order:
 
 ```bash
-# Lint + format
-ruff check --fix . && ruff format .
-
-# Run individual pipeline steps
-pipenv run python src/dataset.py
-pipenv run python src/qc.py
-pipenv run python src/features.py
+pipenv run python -m src.dataset
+pipenv run python -m src.qc
+pipenv run python -m src.features
 pipenv run python -m src.modeling.train all
-pipenv run python -m src.plots --dataset fitbit_hormones_selfreports
-pipenv run python -m src.modeling.diagnostics gap
+pipenv run python -m src.plots
 ```
 
-## Dataset
+The quality control step exits with code 1 when it logs warnings, but still saves its output. At the end, metrics are in `models/results/`, trained models in `models/pkl/` and figures in `reports/figures/`.
 
-Lin, B., Li, J. Y., Kalani, K., Truong, K., & Mariakakis, A. (2025). mcPHASES: A Dataset of Physiological, Hormonal, and Self-reported Events and Symptoms for Menstrual Health Tracking with Wearables (version 1.0.0). _PhysioNet_. https://doi.org/10.13026/zx6a-2c81
+### Usage
+
+Dataset names join the sources with underscores in alphabetical order: `fitbit`, `fitbit_hormones`, `fitbit_hormones_selfreports` and so on.
+
+Train a single combination, or predict phases with a trained model:
+
+```bash
+pipenv run python -m src.modeling.train main fitbit_hormones
+pipenv run python -m src.modeling.predict fitbit_hormones xgboost
+```
+
+Plot the confusion matrix and SHAP values for one combination:
+
+```bash
+pipenv run python -m src.plots --dataset fitbit_hormones_selfreports
+```
+
+Check for overfitting. `gap` and `best-params` read saved results, while the other two commands fit new models:
+
+```bash
+pipenv run python -m src.modeling.diagnostics gap
+pipenv run python -m src.modeling.diagnostics best-params
+pipenv run python -m src.modeling.diagnostics learning-curve fitbit --model logreg
+pipenv run python -m src.modeling.diagnostics validation-curve fitbit --model xgboost
+```
+
+Lint and format the code:
+
+```bash
+pipenv run ruff check --fix .
+pipenv run ruff format .
+```
+
+### Project structure
+
+```text
+├── Pipfile                 # Python version and pipenv dependencies
+├── pyproject.toml          # Package metadata, dependencies and ruff settings
+├── data/
+│   ├── raw/                # Original mcPHASES files, never edited
+│   ├── interim/            # Intermediate files
+│   ├── processed/          # Tables written by the pipeline
+│   └── external/           # Third-party files
+├── models/
+│   ├── pkl/                # Trained models
+│   └── results/            # Metrics per dataset and run log (runs.jsonl)
+├── reports/figures/        # Quality control, results and diagnostics figures
+└── src/
+    ├── config.py           # Paths and logger
+    ├── dataset.py          # Raw files to one row per participant-day
+    ├── qc.py               # Filters and data quality checks
+    ├── features.py         # Feature tables for each data source
+    ├── plots.py            # Result and diagnostic figures
+    └── modeling/
+        ├── classifiers.py  # Model definitions and Optuna search
+        ├── train.py        # Participant split, training and metrics
+        ├── predict.py      # Predictions from a trained model
+        ├── diagnostics.py  # Overfitting checks
+        └── reporting.py    # Logging helpers
+```
+
+### Data
+
+- **Source:** mcPHASES version 1.0.0 by Lin et al. (2025), hosted on [PhysioNet](https://doi.org/10.13026/zx6a-2c81) [1].
+- **License:** [PhysioNet Restricted Health Data License 1.5.0](https://physionet.org/content/mcphases/1.0.0/).
+- **Location:** request access on PhysioNet, then place the CSV files in `data/raw/`.
+
+The pipeline uses these raw files:
+
+| Source                    | Files                                                                            |
+| ------------------------- | -------------------------------------------------------------------------------- |
+| Hormones and self-reports | `hormones_and_selfreport.csv`                                                    |
+| Heart                     | `heart_rate.csv`, `heart_rate_variability_details.csv`, `resting_heart_rate.csv` |
+| Sleep and breathing       | `sleep.csv`, `respiratory_rate_summary.csv`                                      |
+| Activity                  | `active_minutes.csv`, `exercise.csv`, `steps.csv`, `demographic_vo2_max.csv`     |
+| Temperature               | `computed_temperature.csv`, `wrist_temperature.csv`                              |
+
+It writes these tables to `data/processed/`:
+
+| File                       | Contents                                     |
+| -------------------------- | -------------------------------------------- |
+| `interday.csv`             | One row per participant-day, all sources     |
+| `interday_qc.csv`          | The same table after quality control         |
+| `interday_fitbit.csv`      | Wearable features                            |
+| `interday_hormones.csv`    | Hormone features                             |
+| `interday_selfreports.csv` | Self-report features                         |
+| `predictions.csv`          | Predicted phases from the prediction command |
+
+### References
+
+1. Lin et al. (2025). [mcPHASES: A Dataset of Physiological, Hormonal, and Self-reported Events and Symptoms for Menstrual Health Tracking with Wearables (version 1.0.0)](https://doi.org/10.13026/zx6a-2c81). _PhysioNet_.
+
+### Acknowledgements
+
+Project layout based on [Cookiecutter Data Science](https://cookiecutter-data-science.drivendata.org/).

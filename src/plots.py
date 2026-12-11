@@ -5,8 +5,10 @@ import re
 
 import joblib
 from loguru import logger
-import matplotlib.patches as mpatches
+from matplotlib.colors import LinearSegmentedColormap
 import matplotlib.pyplot as plt
+from matplotlib.ticker import MultipleLocator
+import matplotlib.transforms as mtransforms
 import numpy as np
 import pandas as pd
 import seaborn as sns
@@ -31,6 +33,8 @@ from src.modeling.train import (
 
 app = typer.Typer()
 
+plt.rcParams["font.family"] = "Arial"
+
 DIAGNOSTICS_FIGURES_DIR = FIGURES_DIR / "diagnostics"
 RESULTS_FIGURES_DIR = FIGURES_DIR / "results"
 
@@ -49,9 +53,15 @@ COMBINED_DATASET = "fitbit_hormones_selfreports"
 TEST_METRICS = ["f1_macro"]
 TRAIN_METRICS = ["train_accuracy", "train_f1_macro", "train_auroc"]
 MODEL_NAMES = {"logreg": "LR", "xgboost": "XGB"}
-METRIC_LABELS = {"f1_macro": "F1 (macro)", "auroc": "AUROC"}
+METRIC_LABELS = {"f1_macro": "F1-score", "auroc": "AUROC"}
 
-_SERIES_COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100"]
+# Sized for a ~850px web column: multi-panel figures fill it, single-panel ones stay narrow;
+# 2x pixels keep them sharp on retina.
+FIG_WIDTH = 6.5
+NARROW_FIG_WIDTH = 4.5
+FIG_DPI = 200
+
+_SERIES_COLORS = ["#4A7CC7", "#CC79A7", "#2E9E6B", "#eda100"]
 _SERIES_MARKERS = ["o", "s", "D", "^"]
 
 _ROLLING_RE = re.compile(r"_(?:rm|rs)_\d+$")
@@ -76,7 +86,7 @@ def plot_eval_metrics(df: pd.DataFrame, metrics: list, fig_name: str):
     fig, axes = plt.subplots(
         1,
         len(metrics),
-        figsize=(4.5 * len(metrics), 0.4 * len(datasets) + 1.5),
+        figsize=(NARROW_FIG_WIDTH, 0.28 * len(datasets) + 1.5),
         sharey=True,
     )
     if len(metrics) == 1:
@@ -101,22 +111,30 @@ def plot_eval_metrics(df: pd.DataFrame, metrics: list, fig_name: str):
                 means.index,
                 color=_SERIES_COLORS[i % len(_SERIES_COLORS)],
                 marker=_SERIES_MARKERS[i % len(_SERIES_MARKERS)],
-                s=40,
+                s=20,
                 label=model,
                 zorder=2,
             )
 
         ax.set_xlim([0, 1.05])
-        ax.set_title(METRIC_LABELS.get(metric, metric), fontsize=9)
+        ax.margins(y=0.12)
+        ax.set_title(METRIC_LABELS.get(metric, metric), fontsize=10, fontweight="bold")
         ax.set_xlabel("")
         ax.set_ylabel("")
         ax.grid(axis="x", color="#e1e0d9", linewidth=0.8, zorder=0)
 
     axes[0].invert_yaxis()
-    axes[0].legend(loc="upper left", fontsize=9, frameon=False)
+    axes[0].legend(
+        loc="upper left",
+        fontsize=9,
+        frameon=False,
+        handlelength=1,
+        handletextpad=0.4,
+        scatteryoffsets=[0.5],
+    )
     plt.tight_layout()
     RESULTS_FIGURES_DIR.mkdir(parents=True, exist_ok=True)
-    plt.savefig(RESULTS_FIGURES_DIR / f"{fig_name}.png", dpi=150, bbox_inches="tight")
+    plt.savefig(RESULTS_FIGURES_DIR / f"{fig_name}.png", dpi=FIG_DPI, bbox_inches="tight")
     plt.close(fig)
     return
 
@@ -126,7 +144,6 @@ _SOURCE_FEATURES: dict[str, list[str]] = {
     "Hormones": [*HORMONE_FEATURES, "estrogen_lh_ratio"],
     "Self-reports": [*SELFREPORT_FEATURES, "sin", "cos"],
 }
-_SOURCE_COLORS = {"Wearables": "#2a78d6", "Hormones": "#eb6834", "Self-reports": "#1baf7a"}
 
 
 def _assign_source(feature: str) -> str:
@@ -160,6 +177,58 @@ def _beeswarm_offsets(
 
 
 PHASE_LABELS = ["Menstrual", "Follicular", "Fertility", "Luteal"]
+
+_FEATURE_LABELS = {
+    "hr": "Heart rate",
+    "hr_resting": "Resting heart rate",
+    "hrv_rmssd_mean": "HRV (RMSSD)",
+    "hrv_hf_mean": "HRV, HF power",
+    "hrv_lf_mean": "HRV, LF power",
+    "lf_hf_ratio": "HRV, LF/HF ratio",
+    "sleep_min_total": "Total sleep",
+    "sleep_min_deep": "Deep sleep",
+    "sleep_min_light": "Light sleep",
+    "sleep_min_rem": "REM sleep",
+    "sleep_efficiency": "Sleep efficiency",
+    "step_count": "Steps",
+    "active_min_light": "Light activity",
+    "active_min_moderate": "Moderate activity",
+    "active_min_high": "Vigorous activity",
+    "temperature": "Skin temperature",
+    "temperature_diff": "Skin temperature change",
+    "respiratory_rate": "Respiratory rate",
+    "vo2_max": "VO₂ max",
+    "lh": "LH",
+    "estrogen": "Estrogen",
+    "estrogen_lh_ratio": "Estrogen/LH ratio",
+    "flow_volume": "Flow volume",
+    "sin": "Cycle position (sin)",
+    "cos": "Cycle position (cos)",
+    "exerciselevel": "Exercise level",
+    "sorebreasts": "Sore breasts",
+    "sleepissue": "Sleep issues",
+    "moodswing": "Mood swings",
+    "foodcravings": "Food cravings",
+}
+_ROLLING_LABEL_RE = re.compile(r"_(rm|rs)_(\d+)$")
+
+# Feature value, low to high: dark blue -> light neutral -> dark pink (the series hues, darkened).
+_FEATURE_VALUE_CMAP = LinearSegmentedColormap.from_list(
+    "feature_value", ["#1f4a8f", "#e6e4df", "#9e3a73"]
+)
+# Row-normalized confusion proportion: one hue, near-white to dark navy.
+_CONFUSION_CMAP = LinearSegmentedColormap.from_list("confusion", ["#eef2f9", "#3f68ad", "#0b2a5b"])
+
+
+def _feature_label(feature: str) -> str:
+    """Readable name, e.g. 'lh_rs_14' -> 'LH, 14-day std'."""
+    match = _ROLLING_LABEL_RE.search(feature)
+    base = _ROLLING_LABEL_RE.sub("", feature)
+    label = _FEATURE_LABELS.get(base, base.replace("_", " ").capitalize())
+    if match:
+        stat = "mean" if match.group(1) == "rm" else "std"
+        label += f", {match.group(2)}-day {stat}"
+    return label
 
 
 def _shap_data(
@@ -219,8 +288,13 @@ def _draw_shap_panel(
     """Draw one beeswarm panel (features on y, SHAP value on x) onto `ax`."""
     for row, i in enumerate(order):
         vals = X_t[:, i]
-        vmin, vmax = np.nanmin(vals), np.nanmax(vals)
-        norm = (vals - vmin) / (vmax - vmin) if vmax > vmin else np.full_like(vals, 0.5)
+        # Clip to the 5th-95th percentile so a few outliers don't wash out the row.
+        vmin, vmax = np.nanpercentile(vals, [5, 95])
+        norm = (
+            np.clip((vals - vmin) / (vmax - vmin), 0, 1)
+            if vmax > vmin
+            else np.full_like(vals, 0.5)
+        )
         y_offsets = _beeswarm_offsets(signed[:, i], band)
         ax.scatter(
             signed[:, i],
@@ -237,9 +311,7 @@ def _draw_shap_panel(
     ax.axvline(0, color="#c3c2b7", linewidth=1, zorder=0)
     ax.set_yticks(range(len(order)))
     if show_labels:
-        ax.set_yticklabels([feature_names[i] for i in order], fontsize=7)
-        for tick, i in zip(ax.get_yticklabels(), order):
-            tick.set_color(_SOURCE_COLORS.get(sources[i], "#000000"))
+        ax.set_yticklabels([_feature_label(feature_names[i]) for i in order], fontsize=9)
     else:
         ax.tick_params(labelleft=False)
     ax.set_ylim(len(order) - 0.5, -0.5)
@@ -250,8 +322,44 @@ def _draw_shap_panel(
         if n == 0:
             continue
         if boundary > 0:
-            ax.axhline(boundary - 0.5, color="#e1e0d9", linewidth=0.8, zorder=0)
+            ax.axhline(boundary - 0.5, color="#b8b7ad", linewidth=0.8, zorder=0)
         boundary += n
+
+
+def _label_source_groups(
+    fig: plt.Figure, axes, row_sources: list[str], source_order: list[str]
+) -> None:
+    """Vertical group name + bracket left of the feature labels for each source block."""
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    for ax in axes:
+        label_x0 = min(t.get_window_extent(renderer).x0 for t in ax.get_yticklabels())
+        x = ax.transAxes.inverted().transform((label_x0, 0))[0] - 0.02
+        trans = mtransforms.blended_transform_factory(ax.transAxes, ax.transData)
+        for source in source_order:
+            rows = [r for r, s in enumerate(row_sources) if s == source]
+            if not rows:
+                continue
+            ax.plot(
+                [x, x],
+                [rows[0] - 0.35, rows[-1] + 0.35],
+                transform=trans,
+                clip_on=False,
+                color="#a9a89e",
+                linewidth=0.8,
+            )
+            ax.text(
+                x - 0.015,
+                (rows[0] + rows[-1]) / 2,
+                source,
+                transform=trans,
+                rotation=90,
+                ha="right",
+                va="center",
+                fontsize=9,
+                fontweight="bold",
+                color="#4a4943",
+            )
 
 
 def plot_shap_summary_by_class(
@@ -277,46 +385,60 @@ def plot_shap_summary_by_class(
     )
 
     n_classes = contribs.shape[1]
-    cmap = plt.get_cmap("coolwarm")
+    cmap = _FEATURE_VALUE_CMAP
     band = 0.7
 
+    n_cols = 2
+    n_rows = int(np.ceil(n_classes / n_cols))
     fig, axes = plt.subplots(
-        1,
-        n_classes,
-        figsize=(3.2 * n_classes + 1.5, 0.28 * len(order) + 1.8),
+        n_rows,
+        n_cols,
+        figsize=(FIG_WIDTH + 1.5, n_rows * (0.24 * len(order) + 0.7)),
+        sharex=True,
         sharey=True,
+        squeeze=False,
     )
 
-    for c, ax in enumerate(axes):
+    for c, ax in enumerate(axes.flat):
+        if c >= n_classes:
+            ax.set_visible(False)
+            continue
         _draw_shap_panel(
-            ax, contribs[:, c, :], X_t, order, features, sources, source_order, cmap, band, c == 0
+            ax,
+            contribs[:, c, :],
+            X_t,
+            order,
+            features,
+            sources,
+            source_order,
+            cmap,
+            band,
+            c % n_cols == 0,
         )
-        ax.set_xlabel("SHAP value", fontsize=8)
-        ax.set_title(PHASE_LABELS[c] if c < len(PHASE_LABELS) else f"class {c}", fontsize=10)
-
-    fig.suptitle(f"{model} — {_dataset_label(dataset)}", fontsize=11, y=1.02)
+        ax.xaxis.set_major_locator(MultipleLocator(0.5))
+        ax.tick_params(axis="x", labelsize=8)
+        if c >= n_classes - n_cols:
+            ax.set_xlabel("SHAP value", fontsize=9)
+        ax.set_title(
+            PHASE_LABELS[c] if c < len(PHASE_LABELS) else f"class {c}",
+            fontsize=10,
+            fontweight="bold",
+        )
+    fig.subplots_adjust(wspace=0.08, hspace=0.12)
 
     sm = plt.cm.ScalarMappable(cmap=cmap, norm=plt.Normalize(0, 1))
     sm.set_array([])
-    cbar = fig.colorbar(sm, ax=axes, fraction=0.02, pad=0.02)
-    cbar.set_ticks([0, 1])
-    cbar.set_ticklabels(["Low", "High"])
-    cbar.set_label("Feature value", fontsize=8)
-    cbar.ax.tick_params(labelsize=7)
-
-    legend_handles = [
-        mpatches.Patch(color=color, label=source) for source, color in _SOURCE_COLORS.items()
-    ]
-    fig.legend(
-        handles=legend_handles,
-        loc="lower center",
-        ncol=len(legend_handles),
-        fontsize=8,
-        frameon=False,
-        bbox_to_anchor=(0.5, -0.04),
+    cbar = fig.colorbar(sm, ax=axes, fraction=0.01, pad=0.03, shrink=0.55, aspect=34)
+    cbar.set_ticks([])
+    cbar.ax.text(
+        0.5, 1.01, "High", transform=cbar.ax.transAxes, ha="center", va="bottom", fontsize=7
     )
+    cbar.ax.text(0.5, -0.01, "Low", transform=cbar.ax.transAxes, ha="center", va="top", fontsize=7)
+    cbar.set_label("Feature value", fontsize=8, labelpad=6)
+
+    _label_source_groups(fig, axes[:, 0], [sources[i] for i in order], source_order)
     RESULTS_FIGURES_DIR.mkdir(parents=True, exist_ok=True)
-    plt.savefig(RESULTS_FIGURES_DIR / f"{fig_name}.png", dpi=150, bbox_inches="tight")
+    plt.savefig(RESULTS_FIGURES_DIR / f"{fig_name}.png", dpi=FIG_DPI, bbox_inches="tight")
     plt.close(fig)
 
 
@@ -327,7 +449,8 @@ def plot_confusion_matrices(
 ) -> None:
     """Heatmap grid of held-out test confusion matrices, one panel per model."""
     models = list(conf_matrices.keys())
-    fig, axes = plt.subplots(1, len(models), figsize=(4 * len(models), 4))
+    phase_labels = [PHASE_LABELS[int(c)] for c in classes]
+    fig, axes = plt.subplots(1, len(models), figsize=(FIG_WIDTH, FIG_WIDTH / len(models) + 0.3))
     if len(models) == 1:
         axes = [axes]
 
@@ -338,22 +461,24 @@ def plot_confusion_matrices(
             cm_norm,
             annot=cm,
             fmt="d",
-            cmap="Blues",
-            xticklabels=classes,
-            yticklabels=classes,
+            cmap=_CONFUSION_CMAP,
+            square=True,
+            xticklabels=phase_labels,
+            yticklabels=phase_labels,
             vmin=0,
             vmax=1,
             ax=ax,
             cbar=False,
         )
-        ax.set_title(MODEL_NAMES.get(model_name, model_name), fontsize=10)
-        ax.set_xlabel("Predicted", fontsize=8)
-        ax.set_ylabel("True", fontsize=8)
-        ax.tick_params(labelsize=8)
+        ax.set_title(MODEL_NAMES.get(model_name, model_name), fontsize=11, fontweight="bold")
+        ax.set_xlabel("Predicted", fontsize=10)
+        ax.set_ylabel("True", fontsize=10)
+        ax.tick_params(labelsize=8, length=0)
+        ax.tick_params(axis="x", rotation=0)
 
-    plt.tight_layout()
+    plt.tight_layout(w_pad=3)
     RESULTS_FIGURES_DIR.mkdir(parents=True, exist_ok=True)
-    plt.savefig(RESULTS_FIGURES_DIR / f"{fig_name}.png", dpi=150, bbox_inches="tight")
+    plt.savefig(RESULTS_FIGURES_DIR / f"{fig_name}.png", dpi=FIG_DPI, bbox_inches="tight")
     plt.close(fig)
 
 
@@ -370,7 +495,7 @@ def plot_train_test_gap(df: pd.DataFrame, metrics: list[str], fig_name: str) -> 
     fig, axes = plt.subplots(
         1,
         len(metrics),
-        figsize=(4.5 * len(metrics), 0.4 * len(datasets) + 1.5),
+        figsize=(NARROW_FIG_WIDTH, 0.28 * len(datasets) + 1.5),
         sharey=True,
     )
     if len(metrics) == 1:
@@ -397,28 +522,38 @@ def plot_train_test_gap(df: pd.DataFrame, metrics: list[str], fig_name: str) -> 
                 means.index,
                 color=_SERIES_COLORS[i % len(_SERIES_COLORS)],
                 marker=_SERIES_MARKERS[i % len(_SERIES_MARKERS)],
-                s=40,
+                s=20,
                 label=model,
                 zorder=2,
             )
 
         ax.axvline(0, color="black", linewidth=0.8, zorder=0)
-        ax.set_title(f"{METRIC_LABELS.get(metric, metric)} (train - test)", fontsize=9)
+        ax.margins(y=0.12)
+        ax.set_title(
+            f"{METRIC_LABELS.get(metric, metric)} (train - test)", fontsize=10, fontweight="bold"
+        )
         ax.set_xlabel("")
         ax.set_ylabel("")
         ax.grid(axis="x", color="#e1e0d9", linewidth=0.8, zorder=0)
 
     axes[0].invert_yaxis()
-    axes[0].legend(loc="upper left", fontsize=9, frameon=False)
+    axes[0].legend(
+        loc="upper left",
+        fontsize=9,
+        frameon=False,
+        handlelength=1,
+        handletextpad=0.4,
+        scatteryoffsets=[0.5],
+    )
     plt.tight_layout()
     DIAGNOSTICS_FIGURES_DIR.mkdir(parents=True, exist_ok=True)
-    plt.savefig(DIAGNOSTICS_FIGURES_DIR / f"{fig_name}.png", dpi=150, bbox_inches="tight")
+    plt.savefig(DIAGNOSTICS_FIGURES_DIR / f"{fig_name}.png", dpi=FIG_DPI, bbox_inches="tight")
     plt.close(fig)
 
 
 def plot_learning_curve(df: pd.DataFrame, metrics: list[str], fig_name: str) -> None:
     """Train vs validation score across training-subject count, one panel per metric."""
-    fig, axes = plt.subplots(1, len(metrics), figsize=(4.5 * len(metrics), 4))
+    fig, axes = plt.subplots(1, len(metrics), figsize=(NARROW_FIG_WIDTH, 3.5))
     if len(metrics) == 1:
         axes = [axes]
 
@@ -428,17 +563,20 @@ def plot_learning_curve(df: pd.DataFrame, metrics: list[str], fig_name: str) -> 
             x="n_subjects",
             y=metric,
             hue="split",
+            palette={"train": _SERIES_COLORS[0], "validation": _SERIES_COLORS[1]},
             marker="o",
             errorbar="sd",
             ax=ax,
         )
-        ax.set_title(metric, fontsize=9)
+        ax.set_title(METRIC_LABELS.get(metric, metric), fontsize=10, fontweight="bold")
+        ax.legend(frameon=False)
+        ax.set_xticks(sorted(df["n_subjects"].unique()))
         ax.set_xlabel("Training subjects")
         ax.set_ylabel("")
 
     plt.tight_layout()
     DIAGNOSTICS_FIGURES_DIR.mkdir(parents=True, exist_ok=True)
-    plt.savefig(DIAGNOSTICS_FIGURES_DIR / f"{fig_name}.png", dpi=150, bbox_inches="tight")
+    plt.savefig(DIAGNOSTICS_FIGURES_DIR / f"{fig_name}.png", dpi=FIG_DPI, bbox_inches="tight")
     plt.close(fig)
 
 
@@ -450,7 +588,7 @@ def plot_validation_curve(
     log_x: bool = False,
 ) -> None:
     """Train vs validation score across hyperparameter values, one panel per metric."""
-    fig, axes = plt.subplots(1, len(metrics), figsize=(4.5 * len(metrics), 4))
+    fig, axes = plt.subplots(1, len(metrics), figsize=(NARROW_FIG_WIDTH, 3.5))
     if len(metrics) == 1:
         axes = [axes]
 
@@ -460,19 +598,21 @@ def plot_validation_curve(
             x="param_value",
             y=metric,
             hue="split",
+            palette={"train": _SERIES_COLORS[0], "validation": _SERIES_COLORS[1]},
             marker="o",
             errorbar="sd",
             ax=ax,
         )
         if log_x:
             ax.set_xscale("log")
-        ax.set_title(metric, fontsize=9)
+        ax.set_title(METRIC_LABELS.get(metric, metric), fontsize=10, fontweight="bold")
+        ax.legend(frameon=False)
         ax.set_xlabel(param_name.replace("clf__", ""))
         ax.set_ylabel("")
 
     plt.tight_layout()
     DIAGNOSTICS_FIGURES_DIR.mkdir(parents=True, exist_ok=True)
-    plt.savefig(DIAGNOSTICS_FIGURES_DIR / f"{fig_name}.png", dpi=150, bbox_inches="tight")
+    plt.savefig(DIAGNOSTICS_FIGURES_DIR / f"{fig_name}.png", dpi=FIG_DPI, bbox_inches="tight")
     plt.close(fig)
 
 

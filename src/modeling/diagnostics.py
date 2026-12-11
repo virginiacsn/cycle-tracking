@@ -123,7 +123,7 @@ def learning_curve(
     dataset: str = typer.Argument(help=f"one of {sorted(DATASET_COMBOS)}"),
     model: str = typer.Option("logreg", help="logreg | xgboost"),
     subject_counts: str = typer.Option(
-        "5,10,15,20,30", help="Comma-separated training subject counts."
+        "5,10,15,20,25,30", help="Comma-separated training subject counts."
     ),
     n_repeats: int = typer.Option(3, help="Random subject subsets per size."),
     val_frac: float = typer.Option(
@@ -163,7 +163,7 @@ def learning_curve(
 
     results = pd.DataFrame(records)
     fig_name = f"learning_curve_{dataset}_{model}"
-    plot_learning_curve(results, ["accuracy", "f1_macro"], fig_name)
+    plot_learning_curve(results, ["f1_macro"], fig_name)
     logger.success(f"Saved {DIAGNOSTICS_FIGURES_DIR / fig_name}.png")
 
 
@@ -205,7 +205,7 @@ def validation_curve(
 
     results = pd.DataFrame(records)
     fig_name = f"validation_curve_{dataset}_{model}_{param_name.split('__')[-1]}"
-    plot_validation_curve(results, param_name, ["accuracy", "f1_macro"], fig_name, log_x=log_x)
+    plot_validation_curve(results, param_name, ["f1_macro"], fig_name, log_x=log_x)
     logger.success(f"Saved {DIAGNOSTICS_FIGURES_DIR / fig_name}.png")
 
 

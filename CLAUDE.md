@@ -2,8 +2,8 @@
 
 ## Project Context
 **Purpose:** Cycle tracking data analysis — processing, feature engineering, modeling, and visualization of cycle data
-**Tech Stack:** Python 3.12, pandas, scikit-learn, matplotlib, numpy, jupyter, loguru, typer, ruff, tqdm
-**Architecture:** Cookiecutter Data Science layout; `src/` flat package, data pipeline via Makefile targets
+**Tech Stack:** Python 3.14, pandas, scikit-learn, matplotlib, numpy, jupyter, loguru, typer, ruff, tqdm
+**Architecture:** Cookiecutter Data Science layout; `src/` flat package, data pipeline run as `python -m src.<module>` steps
 
 ## Architecture Map
 ```
@@ -38,7 +38,9 @@ ruff check --fix . && ruff format .
 pytest tests/
 
 # Build data pipeline
-make data
+pipenv run python -m src.dataset
+pipenv run python -m src.qc
+pipenv run python -m src.features
 ```
 
 ## Development Workflow
