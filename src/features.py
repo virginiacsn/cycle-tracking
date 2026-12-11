@@ -271,10 +271,11 @@ def main(
     df = add_cycle_features(df)
 
     fitbit = df[SHARED_FEATURES + WEARABLE_FEATURES].copy()
-    fitbit = z_score(fitbit, WEARABLE_FEATURES)
-    fitbit = impute_ffill(fitbit, WEARABLE_FEATURES, 3)
-    fitbit = add_rolling_features(fitbit, WEARABLE_FEATURES, lags=[7, 14])
+    # Ratios need raw values: z-scores cross zero, so their ratio is meaningless
     fitbit = add_fitbit_features(fitbit)
+    fitbit = z_score(fitbit, [*WEARABLE_FEATURES, "lf_hf_ratio"])
+    fitbit = impute_ffill(fitbit, [*WEARABLE_FEATURES, "lf_hf_ratio"], 3)
+    fitbit = add_rolling_features(fitbit, WEARABLE_FEATURES, lags=[7, 14])
 
     selfreports = df[SHARED_FEATURES + SELFREPORT_FEATURES].copy()
     selfreports = reports_to_numeric(selfreports)
@@ -283,10 +284,10 @@ def main(
     selfreports = add_cycle_encoding(selfreports)
 
     hormones = df[SHARED_FEATURES + HORMONE_FEATURES].copy()
-    hormones = z_score(hormones, HORMONE_FEATURES)
-    hormones = impute_ffill(hormones, HORMONE_FEATURES, 1)
-    hormones = add_rolling_features(hormones, HORMONE_FEATURES, lags=[7, 14])
     hormones = add_hormone_features(hormones)
+    hormones = z_score(hormones, [*HORMONE_FEATURES, "estrogen_lh_ratio"])
+    hormones = impute_ffill(hormones, [*HORMONE_FEATURES, "estrogen_lh_ratio"], 1)
+    hormones = add_rolling_features(hormones, HORMONE_FEATURES, lags=[7, 14])
 
     output_fitbit.parent.mkdir(parents=True, exist_ok=True)
     fitbit.to_csv(output_fitbit, index=False)
